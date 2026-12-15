@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentPay Guard — Owner Dashboard</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#0b1e3a;color:#eef4ff;margin:0;padding:20px}
+  .wrap{max-width:720px;margin:auto}
+  h1{color:#ffd166;margin-bottom:4px}.sub{color:#a9c1e8;margin-top:0}
+  .card{background:#12294d;border:1px solid #24508f;border-radius:14px;padding:18px;margin:14px 0}
+  button{background:#06d6a0;color:#04241a;border:0;border-radius:24px;padding:10px 20px;
+         font-size:15px;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+  button.secondary{background:#ffd166;color:#3a2a00}
+  input,select{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;
+    border:1px solid #24508f;background:#0b1e3a;color:#eef4ff;margin:6px 0}
+  .ok{color:#06d6a0}.no{color:#ef476f}.mono{font-family:monospace;font-size:13px;word-break:break-all}
+  li{margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛡️ AgentPay Guard</h1>
+  <p class="sub">AI agents can pay. Owners set the rails. (Stellar testnet demo)</p>
+
+  <div class="card">
+    <h3>Owner policy</h3>
+    <label>Preset
+      <select id="preset">
+        <option value="cautious">Cautious — 10 XLM/payment, 30/day</option>
+        <option value="standard" selected>Standard — 50 XLM/payment, 120/day</option>
+        <option value="ops">Ops — 200 XLM/payment, 500/day</option>
+      </select></label>
+    <label>Allowlisted destination
+      <input id="allow" placeholder="G... (56 chars)"></label>
+    <button id="apply">Apply policy</button>
+    <p class="mono" id="policyOut"></p>
+  </div>
+
+  <div class="card">
+    <h3>Agent payment request</h3>
+    <input id="to" placeholder="Destination G...">
+    <input id="amount" type="number" min="0" step="any" placeholder="Amount XLM">
+    <input id="memo" maxlength="28" placeholder="Memo (why this payment?)">
+    <button id="check">Ask the guard</button>
+    <button id="pay" class="secondary" disabled>Owner confirms &amp; pay (testnet)</button>
+    <p id="verdict"></p>
+  </div>
+
+  <div class="card">
+    <h3>Audit ledger</h3>
+    <ul id="ledger"><li>No payments yet.</li></ul>
+    <button id="export" class="secondary">Export audit CSV</button>
+  </div>
+</div>
+
+<script type="module">
+import { AgentPayGuard } from "./guard.js";
+const PRESETS = { cautious:[10,30], standard:[50,120], ops:[200,500] };
+let guard = null, pending = null;
+const $ = id => document.getElementById(id);
+
+$("apply").onclick = () => {
+  const [per, day] = PRESETS[$("preset").value];
+  const allow = $("allow").value.trim();
+  guard = new AgentPayGuard({ maxPerPayment: per, maxPerDay: day,
+    allowlist: allow ? [allow] : [] });
+  $("policyOut").textContent =
+    `Rails set: max ${per} XLM/payment, ${day} XLM/day, allowlist ${allow ? 1 : 0} address.`;
+  renderLedger();
+};
+function renderLedger(){
+  const items = guard?.ledger ?? [];
+  $("ledger").innerHTML = items.length
+    ? items.map(e => `<li>${e.amount} XLM → <span class="mono">${e.to.slice(0,8)}…</span>
+        · ${e.memo} · ${new Date(e.at).toLocaleString()}</li>`).join("")
+    : "<li>No payments yet.</li>";
+}
+$("check").onclick = () => {
+  if (!guard) return alert("Apply a policy first.");
+  pending = { to: $("to").value.trim(), amount: Number($("amount").value),
+              memo: $("memo").value.trim() };
+  const v = guard.check(pending);
+  $("verdict").innerHTML = v.ok
+    ? '<span class="ok">✅ Guard approves — waiting for owner confirmation.</span>'
+    : `<span class="no">⛔ Guard refuses: ${v.reason}</span>`;
+  $("pay").disabled = !v.ok;
+};
+$("pay").onclick = () => {
+  // Demo mode records the approved payment; live signing runs in
+  // demo-testnet.mjs with the same guard in front of the wallet.
+  guard.record(pending);
+  $("verdict").innerHTML = '<span class="ok">Recorded in audit ledger.</span>';
+  $("pay").disabled = true; renderLedger();
+};
+$("export").onclick = () => {
+  const rows = [["at","to","amount_xlm","memo"],
+    ...(guard?.ledger ?? []).map(e =>
+      [new Date(e.at).toISOString(), e.to, e.amount, e.memo])];
+  const csv = rows.map(r => r.map(c => `"${String(c).replaceAll('"','""')}"`).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "agentpay-audit.csv"; a.click();
+};
+</script>
+</body>
+</html>
